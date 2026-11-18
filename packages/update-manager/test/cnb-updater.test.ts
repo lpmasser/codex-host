@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CODEXHOST_CNB_LATEST_MANIFEST_URL,
-  CODEXHOST_LATEST_RELEASE_URL,
+  OFFICIAL_GITHUB_REPO,
   downloadArtifact,
   fetchLatestRelease,
   fetchWithAllowedRedirects,
@@ -17,6 +17,7 @@ import {
   stageArtifact,
 } from "../src/index.js";
 
+const officialReleaseUrl = `https://api.github.com/repos/${OFFICIAL_GITHUB_REPO}/releases/latest`;
 const roots: string[] = [];
 
 async function temporaryDirectory(): Promise<string> {
@@ -222,7 +223,9 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
       "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.3.0",
     );
 
-    const selected = selectInstallerReleaseArtifact(parsed, "macos-arm64");
+    const selected = selectInstallerReleaseArtifact(parsed, "macos-arm64", {
+      githubRepo: OFFICIAL_GITHUB_REPO,
+    });
     expect(selected.source).toEqual({
       url: "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/download/v1.3.0/codexhost-1.3.0-macos-arm64.dmg",
       alternateUrls: [
@@ -261,7 +264,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
           status: 200,
         });
       }
-      if (url === CODEXHOST_LATEST_RELEASE_URL) {
+      if (url === officialReleaseUrl) {
         await new Promise((resolve) => setTimeout(resolve, 35));
         return new Response(JSON.stringify(githubReleasePayload("1.3.0")), { status: 200 });
       }
@@ -269,6 +272,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     }) as unknown as typeof fetch;
 
     const release = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       currentVersion: "1.2.0",
       freshnessWaitMs: 400,
@@ -283,7 +287,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
   it("symmetrically waits for CNB when GitHub responds first with an older version", async () => {
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
-      if (url === CODEXHOST_LATEST_RELEASE_URL) {
+      if (url === officialReleaseUrl) {
         return new Response(JSON.stringify(githubReleasePayload("1.2.0")), { status: 200 });
       }
       if (url === CODEXHOST_CNB_LATEST_MANIFEST_URL) {
@@ -296,6 +300,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     }) as unknown as typeof fetch;
 
     const release = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       currentVersion: "1.2.0",
       freshnessWaitMs: 400,
@@ -317,7 +322,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
       if (url === CODEXHOST_CNB_LATEST_MANIFEST_URL) {
         return new Response(JSON.stringify(cnbManifest()), { status: 200 });
       }
-      if (url === CODEXHOST_LATEST_RELEASE_URL) {
+      if (url === officialReleaseUrl) {
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => {
             githubAborted = true;
@@ -329,6 +334,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     }) as unknown as typeof fetch;
 
     const release = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       currentVersion: "1.2.0",
       freshnessWaitMs: 60,
@@ -360,6 +366,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
 
     // Overall timeoutMs (60ms) fires during the 500ms freshness window after CNB already resolved at 20ms.
     const timedRelease = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       timeoutMs: 60,
       freshnessWaitMs: 500,
@@ -372,6 +379,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     setTimeout(() => userAbort.abort(), 50);
     await expect(
       fetchLatestRelease({
+        githubRepo: OFFICIAL_GITHUB_REPO,
         fetch: fetchImpl,
         signal: userAbort.signal,
         freshnessWaitMs: 500,
@@ -387,7 +395,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
           status: 200,
         });
       }
-      if (url === CODEXHOST_LATEST_RELEASE_URL) {
+      if (url === officialReleaseUrl) {
         await new Promise((resolve) => setTimeout(resolve, 40));
         return new Response(JSON.stringify(githubReleasePayload("1.3.0")), { status: 200 });
       }
@@ -395,6 +403,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     }) as unknown as typeof fetch;
 
     const release = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       currentVersion: "1.2.0",
       freshnessWaitMs: 500,
@@ -424,6 +433,7 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
     }) as unknown as typeof fetch;
 
     const release = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
       fetch: fetchImpl,
       currentVersion: "1.2.0",
       freshnessWaitMs: 60,
@@ -478,8 +488,14 @@ describe("CNB manifest parsing and dual-source version discovery", () => {
       throw new Error(`unexpected URL: ${url}`);
     }) as unknown as typeof fetch;
 
-    const discovered = await fetchLatestRelease({ fetch: fetchImpl, currentVersion: "1.2.0" });
-    const selected = selectInstallerReleaseArtifact(discovered, "macos-arm64");
+    const discovered = await fetchLatestRelease({
+      githubRepo: OFFICIAL_GITHUB_REPO,
+      fetch: fetchImpl,
+      currentVersion: "1.2.0",
+    });
+    const selected = selectInstallerReleaseArtifact(discovered, "macos-arm64", {
+      githubRepo: OFFICIAL_GITHUB_REPO,
+    });
     const destination = path.join(root, "update.dmg");
     const result = await downloadArtifact(selected.source, destination, undefined, {
       fetch: fetchImpl,
