@@ -1,9 +1,13 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 
-import { parseLatestGitHubRelease, type CodexhostLatestRelease } from "./github-release.js";
+import {
+  DEFAULT_GITHUB_REPO,
+  parseLatestGitHubRelease,
+  type CodexhostLatestRelease,
+} from "./github-release.js";
 
-const GITHUB_LATEST_RELEASE_ENDPOINT = "repos/BytePioneer-AI/codex-host/releases/latest";
+const GITHUB_LATEST_RELEASE_ENDPOINT = `repos/${DEFAULT_GITHUB_REPO}/releases/latest`;
 const MAX_RELEASE_RESPONSE_BYTES = 1024 * 1024;
 const GITHUB_CLI_TIMEOUT_MS = 5_000;
 

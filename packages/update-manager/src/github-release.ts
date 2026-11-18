@@ -4,10 +4,10 @@ import type { ArtifactSource } from "./artifact.js";
 import { fetchReleaseAnnouncementFromManifests } from "./release-manifest.js";
 import { requireSemanticVersion } from "./status.js";
 
+export const DEFAULT_GITHUB_REPO = "lpmasser/codex-host";
 export const OFFICIAL_GITHUB_REPO = "BytePioneer-AI/codex-host";
 export const OFFICIAL_CNB_REPO = "BytePioneer-AI/codex-host";
-export const CODEXHOST_LATEST_RELEASE_URL =
-  "https://api.github.com/repos/BytePioneer-AI/codex-host/releases/latest";
+export const CODEXHOST_LATEST_RELEASE_URL = `https://api.github.com/repos/${DEFAULT_GITHUB_REPO}/releases/latest`;
 export const CODEXHOST_CNB_LATEST_MANIFEST_URL =
   "https://cnb.cool/BytePioneer-AI/codex-host/-/releases/latest/download/release-manifest.json";
 
@@ -128,7 +128,7 @@ export function parseLatestGitHubRelease(
   options: { githubRepo?: string } = {},
 ): CodexhostLatestRelease {
   const githubRepo = validateRepoSlug(
-    options.githubRepo ?? OFFICIAL_GITHUB_REPO,
+    options.githubRepo ?? DEFAULT_GITHUB_REPO,
     "GitHub repository",
   );
   const downloadUrlPrefix = `https://github.com/${githubRepo}/releases/download/`;
@@ -168,7 +168,7 @@ export async function fetchLatestGitHubReleaseConditional(
   options: GitHubReleaseFetchOptions = {},
 ): Promise<ConditionalGitHubReleaseResult> {
   const githubRepo = validateRepoSlug(
-    options.githubRepo ?? OFFICIAL_GITHUB_REPO,
+    options.githubRepo ?? DEFAULT_GITHUB_REPO,
     "GitHub repository",
   );
   const latestUrl = `https://api.github.com/repos/${githubRepo}/releases/latest`;
@@ -286,7 +286,7 @@ export function selectInstallerReleaseArtifact(
   options: { githubRepo?: string; cnbRepo?: string | null } = {},
 ): SelectedReleaseArtifact {
   const githubRepo = validateRepoSlug(
-    options.githubRepo ?? OFFICIAL_GITHUB_REPO,
+    options.githubRepo ?? DEFAULT_GITHUB_REPO,
     "GitHub repository",
   );
   const cnbRepo =

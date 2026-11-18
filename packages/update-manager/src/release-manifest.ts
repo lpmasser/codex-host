@@ -5,6 +5,7 @@ import {
 } from "@codexhost/shared-contracts";
 
 import {
+  DEFAULT_GITHUB_REPO,
   OFFICIAL_CNB_REPO,
   OFFICIAL_GITHUB_REPO,
   cnbAssetDownloadUrl,
@@ -79,7 +80,7 @@ function requireReleaseTag(tagName: string): string {
   return `v${version}`;
 }
 
-export function githubLatestManifestUrl(githubRepo: string = OFFICIAL_GITHUB_REPO): string {
+export function githubLatestManifestUrl(githubRepo: string = DEFAULT_GITHUB_REPO): string {
   const repo = validateRepoSlug(githubRepo, "GitHub repository");
   return `https://github.com/${repo}/releases/latest/download/${RELEASE_MANIFEST_FILENAME}`;
 }
@@ -338,7 +339,7 @@ export async function fetchLatestGitHubManifestRelease(
   options: GitHubStaticManifestFetchOptions = {},
 ): Promise<CodexhostLatestRelease> {
   const githubRepo = validateRepoSlug(
-    options.githubRepo ?? OFFICIAL_GITHUB_REPO,
+    options.githubRepo ?? DEFAULT_GITHUB_REPO,
     "GitHub repository",
   );
   const cnbRepo =
