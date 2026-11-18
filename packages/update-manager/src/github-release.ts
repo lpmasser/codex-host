@@ -9,12 +9,14 @@ import { parseReleaseAnnouncementMarkdown } from "./release-announcement.js";
 import { requireSemanticVersion } from "./status.js";
 
 export const CODEXHOST_LATEST_RELEASE_URL =
-  "https://api.github.com/repos/BytePioneer-AI/codex-host/releases/latest";
+  "https://api.github.com/repos/lpmasser/codex-host/releases/latest";
 
 const SHA256_DIGEST_PATTERN = /^sha256:([0-9a-f]{64})$/u;
 const RELEASE_NOTES_URL_PATTERN =
+  /^https:\/\/github\.com\/lpmasser\/codex-host\/releases\/tag\/(v[0-9A-Za-z.+-]+)$/u;
+const UPSTREAM_ANNOUNCEMENT_URL_PATTERN =
   /^https:\/\/github\.com\/BytePioneer-AI\/codex-host\/releases\/tag\/(v[0-9A-Za-z.+-]+)$/u;
-const DOWNLOAD_URL_PREFIX = "https://github.com/BytePioneer-AI/codex-host/releases/download/";
+const DOWNLOAD_URL_PREFIX = "https://github.com/lpmasser/codex-host/releases/download/";
 
 export type ReleaseTarget =
   "macos-arm64" | "macos-x64" | "windows-x64" | "windows-arm64" | "linux-x64" | "linux-arm64";
@@ -183,7 +185,7 @@ export async function fetchGitHubReleaseAnnouncement(
       release.prerelease !== false ||
       release.tag_name !== tag ||
       typeof release.html_url !== "string" ||
-      RELEASE_NOTES_URL_PATTERN.exec(release.html_url)?.[1] !== tag ||
+      UPSTREAM_ANNOUNCEMENT_URL_PATTERN.exec(release.html_url)?.[1] !== tag ||
       typeof release.body !== "string"
     )
       return null;
