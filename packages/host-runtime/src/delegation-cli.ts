@@ -891,6 +891,7 @@ export async function runDelegationCli(input: {
       rejectUnknown(parsed, [
         "--host",
         "--cwd",
+        "--cwd-prefix",
         "--parent",
         "--client",
         "--ref",
@@ -924,9 +925,11 @@ export async function runDelegationCli(input: {
       const caller = callerThreadId(environment);
       // An external client or remote Peer has no local workspace to default to.
       const external = await usesExternalClient(environment);
+      const cwdPrefixOption = value(parsed, "--cwd-prefix");
+      const cwdPrefix = cwdPrefixOption ? path.resolve(process.cwd(), cwdPrefixOption) : undefined;
       const cwd =
         cwdOption(parsed, remote) ??
-        (remote || external || client || ref ? undefined : process.cwd());
+        (remote || external || client || ref || cwdPrefix ? undefined : process.cwd());
       writeResult(
         "thread list",
         await requestRuntime({
@@ -936,6 +939,7 @@ export async function runDelegationCli(input: {
             ...(hostId ? { hostId } : {}),
             ...(remote && caller ? { callerThreadId: normalizeThreadId(caller) } : {}),
             ...(cwd ? { cwd } : {}),
+            ...(cwdPrefix ? { cwdPrefix } : {}),
             ...(parentThread ? { parentThreadId: normalizeThreadId(parentThread) } : {}),
             ...(client ? { client } : {}),
             ...(ref ? { ref } : {}),
