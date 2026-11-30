@@ -192,6 +192,7 @@ import {
 } from "./desktop-extension-api.js";
 import { installDesktopExtensionHost } from "./desktop-extension-host.js";
 import { createDesktopExtensionWidgetHost } from "./desktop-extension-widget-host.js";
+import { installRendererJotaiFlushGuard } from "./renderer-jotai-flush-guard.js";
 import { openRendererThread } from "./renderer-fork-control.js";
 import {
   checkingCodexSnapshot,
@@ -1004,6 +1005,7 @@ export function installRendererBindingProbe(
   let disposed = false;
   const disposeReasoningSoftWrap = installReasoningTranscriptSoftWrap(document);
   const disposeReasoningLiveOutput = installReasoningTranscriptLiveOutput(window, document);
+  const disposeJotaiFlushGuard = installRendererJotaiFlushGuard(window);
   let scanScheduled = false;
   let refreshTargetsOnNextScan = false;
   let adapterDispose: (() => void) | null = null;
@@ -5579,6 +5581,7 @@ export function installRendererBindingProbe(
       mutationObserver.disconnect();
       disposeReasoningSoftWrap();
       disposeReasoningLiveOutput();
+      disposeJotaiFlushGuard();
       delegationMention?.dispose();
       skillLibrary.dispose();
       disposeSkillReferences();

@@ -1,5 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NATIVE_MODULE_CATALOG_UPDATED_EVENT } from "../src/renderer-bindings.js";
 import { installRendererLoadedModules } from "../src/renderer-loaded-modules.js";
 
 type Catalog = { owner: string; complete: boolean; urls: string[]; documentUrl: string };
@@ -7,12 +8,28 @@ function fixture(modules = ["app://-/assets/deep.js"]) {
   const listeners = new Map<string, Set<(params: unknown) => void>>();
   const pages = new Map<
     string,
-    { location: { href: string }; __codexhostLoadedModulesV1?: Catalog }
+    {
+      location: { href: string };
+      Event: typeof Event;
+      dispatchEvent: (event: Event) => boolean;
+      events: string[];
+      __codexhostLoadedModulesV1?: Catalog;
+    }
   >();
   const page = (uniqueId: string) => {
     let value = pages.get(uniqueId);
     if (!value) {
-      value = { location: { href: "app://-/index.html" } };
+      const target = new EventTarget();
+      const events: string[] = [];
+      target.addEventListener(NATIVE_MODULE_CATALOG_UPDATED_EVENT, (event) => {
+        events.push(event.type);
+      });
+      value = {
+        location: { href: "app://-/index.html" },
+        Event,
+        dispatchEvent: target.dispatchEvent.bind(target),
+        events,
+      };
       pages.set(uniqueId, value);
     }
     return value;
@@ -74,6 +91,7 @@ describe("Controller loaded Renderer module catalog", () => {
       complete: true,
       urls: ["app://-/assets/deep.js"],
     });
+    expect(f.page("main").events).toEqual([NATIVE_MODULE_CATALOG_UPDATED_EVENT]);
     expect(f.page("isolated").__codexhostLoadedModulesV1).toBeUndefined();
     expect(f.client.command.mock.calls.some(([method]) => method === "Debugger.pause")).toBe(false);
     dispose();
