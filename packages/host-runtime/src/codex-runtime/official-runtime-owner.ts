@@ -511,9 +511,13 @@ export class OfficialRuntimeOwner {
       ["thread/archive", "thread/unsubscribe", "thread/delete"].includes(method) &&
       typeof params.threadId === "string"
     ) {
-      client.threads.delete(params.threadId);
-      this.#threadModelSettings.delete(params.threadId);
-      if (method !== "thread/unsubscribe") this.#activeTurns.delete(params.threadId);
+      const threadId = params.threadId;
+      client.threads.delete(threadId);
+      const stillSubscribedByPeer =
+        method === "thread/unsubscribe" &&
+        [...this.#clients].some((other) => other.threads.has(threadId));
+      if (!stillSubscribedByPeer) this.#threadModelSettings.delete(threadId);
+      if (method !== "thread/unsubscribe") this.#activeTurns.delete(threadId);
     }
     if (
       !["thread/start", "thread/resume", "thread/fork"].includes(method) ||
