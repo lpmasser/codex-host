@@ -218,7 +218,7 @@ export class ChSessions {
             id = this.id(id);
             if (this.closed) throw new RpcError("host/offline", "The Web connection is closed.");
             if (this.drafts.has(id)) return id;
-            await this.owner(id);
+            await this.readOwnership(id);
             if (!this.rows.has(id)) await this.refresh();
             const error = this.attachmentThreadError(id);
             if (error) throw error;
@@ -235,7 +235,7 @@ export class ChSessions {
           throw new RpcError("skills/unavailable", "Codex uses its native Skills.");
         return draft.cwd ? { cwd: draft.cwd } : {};
       }
-      const owner = await this.owner(id);
+      const owner = await this.readOwnership(id);
       const row = this.rows.get(id);
       if (owner.harnessId === "codex" || row?.parentThreadId || row?.canAcceptDirectInput === false)
         throw new RpcError(
@@ -993,6 +993,22 @@ export class ChSessions {
           this.events.emit("api-session/removed", id);
         }
   }
+  private async readOwnership(id: string) {
+    const resolved = this.id(id);
+    if (resolved.startsWith("draft-"))
+      throw new RpcError("session/not-found", "Draft Session is no longer available.");
+    const reply = await this.host.request<{ threads: unknown[] }>(
+      "codexhost/thread/ownership/list",
+      { threadIds: [resolved] },
+    );
+    const ownership = threadOwnershipSchema.parse(reply.threads[0]);
+    if (ownership.threadId !== resolved)
+      throw new RpcError("session/ownership-unconfirmed", "CH did not confirm Thread ownership.");
+    return {
+      owner: ownership.owner,
+      harnessId: ownership.owner === "codex" ? "codex" : ownership.harnessId,
+    };
+  }
   private async owner(id: string) {
     const resolved = this.id(id);
     if (resolved.startsWith("draft-"))
@@ -1058,7 +1074,7 @@ export class ChSessions {
     let row = this.rows.get(id) ?? this.threads.view(id)?.thread;
     let harnessId = this.threads.harnessId(id);
     if (!row || !harnessId) {
-      const owner = await this.owner(id);
+      const owner = await this.readOwnership(id);
       harnessId = owner.harnessId;
       if (!harnessId)
         throw new RpcError("session/ownership-unconfirmed", "CH did not confirm Thread ownership.");
@@ -1958,7 +1974,7 @@ export class ChSessions {
         this.rows.set(id, thread);
         this.threads.setHarness(id, harnessId);
       }
-      const owner = await this.owner(id);
+      const owner = await this.readOwnership(id);
       if (this.archiveOperations.get(id) !== operation) return;
       try {
         await this.host.request(archived ? "thread/archive" : "thread/unarchive", { threadId: id });
@@ -1999,14 +2015,13 @@ export class ChSessions {
   }
 
   private async readThread(id: string) {
-    const owner = await this.owner(id);
-    const { thread } = await this.host.request<{ thread: ChThread & { archived?: boolean } }>(
-      "thread/read",
-      {
+    const [owner, { thread }] = await Promise.all([
+      this.readOwnership(id),
+      this.host.request<{ thread: ChThread & { archived?: boolean } }>("thread/read", {
         threadId: id,
         includeTurns: false,
-      },
-    );
+      }),
+    ]);
     if (thread.id !== id || (owner.owner === "external" && thread.modelProvider !== "codexhost"))
       throw new RpcError("session/ownership-unconfirmed", "Thread identity was not confirmed.");
     return { thread, harnessId: owner.harnessId };
@@ -2020,7 +2035,7 @@ export class ChSessions {
       if (!parsed.success) throw new RpcError("session/diff-invalid", "Invalid Turn diff request.");
       const { sessionId, turn, path } = parsed.data;
       const id = this.id(sessionId);
-      await this.owner(id);
+      await this.readOwnership(id);
       const view = this.threads.view(id) ?? (await this.view(id, true));
       return { diffs: view.turnDiffs(turn, path) };
     });
@@ -2069,7 +2084,7 @@ export class ChSessions {
             "Send the first message before pinning this Thread.",
           );
         if (!this.threads.hasHarness(id)) await this.refresh();
-        await this.owner(id);
+        await this.readOwnership(id);
         if (!this.threads.hasHarness(id))
           throw new RpcError("session/not-found", "This Thread is not in the shared catalog.");
         await this.pins.sync({ threadId: id, pinned });
@@ -2590,8 +2605,9 @@ export class ChSessions {
       const parsed = webToolOutputReferenceSchema.safeParse(requestOf(args));
       if (!parsed.success) throw new RpcError("gateway/invalid", "Invalid tool output reference.");
       const ref = parsed.data;
-      await this.owner(ref.sessionId);
-      const view = await this.view(ref.sessionId, true);
+      const id = this.id(ref.sessionId);
+      await this.readOwnership(id);
+      const view = this.threads.view(id) ?? (await this.view(id, true));
       return this.threads.trackPageRead(view.thread.id, view, () => view.readToolOutput(ref));
     });
     rpc.register("session/attachment", async (args) => {
@@ -2620,7 +2636,7 @@ export class ChSessions {
       if (this.drafts.has(threadId))
         throw new RpcError("session/queue-item-not-found", "Queued message is no longer pending.");
       return this.runQueuedOperation(threadId, async () => {
-        await this.owner(threadId);
+        await this.readOwnership(threadId);
         if (request.action.kind === "edit") {
           await this.host.request("thread/queue/update", {
             threadId,
@@ -2676,7 +2692,7 @@ export class ChSessions {
       const revision = request.revision;
       return this.runQueuedOperation(threadId, async () => {
         if (this.closed) throw new RpcError("host/offline", "The Web connection is closed.");
-        await this.owner(threadId);
+        await this.readOwnership(threadId);
         if (!this.rows.has(threadId) && !this.threads.view(threadId)) await this.refresh();
         const row = this.rows.get(threadId) ?? this.threads.view(threadId)?.thread;
         if (!row)
@@ -2727,14 +2743,26 @@ export class ChSessions {
     });
     rpc.register("session/rename", async (args) => {
       const request = requestOf<{ sessionId: string; title: string }>(args);
-      this.titleRequests.delete(this.id(request.sessionId));
-      await this.owner(request.sessionId);
+      const id = this.id(request.sessionId);
+      this.titleRequests.delete(id);
+      await this.readOwnership(id);
       await this.host.request("thread/name/set", {
-        threadId: this.id(request.sessionId),
+        threadId: id,
         name: request.title,
       });
-      const view = await this.view(request.sessionId);
-      return { title: request.title, seq: view.log.lastSeq };
+      const existing = this.threads.view(id);
+      if (existing) {
+        const view = await this.view(id).catch(() => existing);
+        return { title: request.title, seq: view.log.lastSeq };
+      }
+      const cachedRow = this.rows.get(id);
+      if (cachedRow) {
+        const updated = { ...cachedRow, name: request.title };
+        this.rows.set(id, updated);
+        this.publishedCatalog?.set(id, this.catalogKey(updated));
+        this.events.emit("api-session/added", await this.summary(updated));
+      }
+      return { title: request.title, seq: 0 };
     });
     rpc.register("session/search", async (args) => {
       const needle = requestOf<{ query: string }>(args).query.toLowerCase();
@@ -3040,7 +3068,7 @@ export class ChSessions {
         throw new RpcError("command/unavailable", "Commands require an existing Thread.");
       if (this.closed || !this.hostOnline)
         throw new RpcError("host/offline", "The Host is disconnected.");
-      await this.owner(id);
+      await this.readOwnership(id);
       const { thread } = await this.host.request<{ thread: ChThread }>("thread/read", {
         threadId: id,
         includeTurns: false,
@@ -3230,7 +3258,9 @@ export class ChSessions {
       if (!match) return undefined;
       const modeId = match[1] ?? "";
       const harnessId =
-        draft && !draft.canonicalId ? draft.selection.provider : (await this.owner(id)).harnessId;
+        draft && !draft.canonicalId
+          ? draft.selection.provider
+          : (await this.readOwnership(id)).harnessId;
       const inspection = await this.catalog.inspect(
         harnessId,
         draft?.cwd ?? this.rows.get(this.id(id))?.cwd,
