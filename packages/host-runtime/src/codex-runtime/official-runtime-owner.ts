@@ -56,7 +56,7 @@ interface Client {
   initializationResult?: JsonObject;
   pending: Map<string, Pending>;
   pendingTurnStarts: Set<PendingTurnStart>;
-  serverRequests: Map<string, string | number>;
+  serverRequests: Map<string, { nativeId: string | number; threadId: string | undefined }>;
   threads: Map<string, { params: JsonObject; generation: number; restoring?: Promise<void> }>;
 }
 export interface OfficialRuntimeOwnerOptions {
@@ -132,6 +132,13 @@ export class OfficialRuntimeOwner {
 
   hasActiveTurn(threadId: string): boolean {
     return this.#activeTurns.has(threadId);
+  }
+
+  hasPendingServerRequest(threadId: string): boolean {
+    for (const client of this.#clients)
+      for (const request of client.serverRequests.values())
+        if (request.threadId === threadId) return true;
+    return false;
   }
 
   hasLiveActiveTurn(threadId: string): boolean {
@@ -446,11 +453,7 @@ export class OfficialRuntimeOwner {
       const runtime = await this.#connection(client);
       await this.#restoreBeforeRequest(client, runtime, method, params);
       const forwarded = this.#forwardParams(method, params);
-      const snapshotStartOrdinal =
-        (method === "thread/read" || method === "thread/resume") &&
-        typeof params.threadId === "string"
-          ? (this.#threadStartOrdinal.get(params.threadId) ?? 0)
-          : undefined;
+      const snapshotStartOrdinal = this.#snapshotStartOrdinal(method, params);
       if (turnStart) client.pendingTurnStarts.add(turnStart);
       response = await runtime.request(method, forwarded);
       if (
@@ -470,15 +473,15 @@ export class OfficialRuntimeOwner {
 
   async #send(client: Client, value: JsonObject): Promise<void> {
     if (typeof value.method !== "string") {
-      const original =
+      const request =
         typeof value.id === "string" ? client.serverRequests.get(value.id) : undefined;
       if (
-        original === undefined ||
+        request === undefined ||
         !client.runtime ||
         client.runtime.generation !== this.#generation
       )
         throw new RetiredOfficialServerRequestError();
-      await client.runtime.send({ ...value, id: original });
+      await client.runtime.send({ ...value, id: request.nativeId });
       client.serverRequests.delete(String(value.id));
       return;
     }
@@ -498,11 +501,7 @@ export class OfficialRuntimeOwner {
       const runtime = await this.#connection(client);
       await this.#restoreBeforeRequest(client, runtime, method, params);
       if (object(value.params)) value = { ...value, params: this.#forwardParams(method, params) };
-      const snapshotStartOrdinal =
-        (method === "thread/read" || method === "thread/resume") &&
-        typeof params.threadId === "string"
-          ? (this.#threadStartOrdinal.get(params.threadId) ?? 0)
-          : undefined;
+      const snapshotStartOrdinal = this.#snapshotStartOrdinal(method, params);
       if (typeof value.id === "string" || typeof value.id === "number") {
         const key = requestKey(value.id);
         if (client.pending.has(key)) throw new Error("Duplicate official request ID");
@@ -603,7 +602,7 @@ export class OfficialRuntimeOwner {
     }
     if (value.method === "serverRequest/resolved" && object(value.params)) {
       const nativeId = value.params.requestId;
-      const match = [...client.serverRequests].find(([, original]) => original === nativeId);
+      const match = [...client.serverRequests].find(([, request]) => request.nativeId === nativeId);
       if (match) {
         client.serverRequests.delete(match[0]);
         const projected = { ...value, params: { ...value.params, requestId: match[0] } };
@@ -619,7 +618,13 @@ export class OfficialRuntimeOwner {
     if (typeof value.id === "string" || typeof value.id === "number") {
       if (typeof value.method === "string") {
         const id = `codexhost:server:${client.id}:${event.generation}:${randomUUID()}`;
-        client.serverRequests.set(id, value.id);
+        client.serverRequests.set(id, {
+          nativeId: value.id,
+          threadId:
+            object(value.params) && typeof value.params.threadId === "string"
+              ? value.params.threadId
+              : undefined,
+        });
         const projected = { ...value, id };
         return client.output({
           ...event,
@@ -689,9 +694,21 @@ export class OfficialRuntimeOwner {
     this.#threadStartOrdinal.set(threadId, ++this.#nextEventOrdinal);
   }
 
+  #snapshotStartOrdinal(method: string, params: JsonObject): number | undefined {
+    if (
+      typeof params.threadId === "string" &&
+      (method === "thread/read" ||
+        method === "thread/resume" ||
+        (method === "thread/turns/list" &&
+          params.sortDirection === "desc" &&
+          params.cursor == null))
+    )
+      return this.#threadStartOrdinal.get(params.threadId) ?? 0;
+  }
+
   #reconcileThreadSnapshot(
     client: Client,
-    method: "thread/read" | "thread/resume",
+    method: "thread/read" | "thread/resume" | "thread/turns/list",
     threadId: string,
     thread: JsonObject,
     snapshotStartOrdinal: number,
@@ -838,6 +855,21 @@ export class OfficialRuntimeOwner {
           method,
           params.threadId,
           response.result.thread,
+          snapshotStartOrdinal,
+        );
+      }
+      if (
+        method === "thread/turns/list" &&
+        typeof params.threadId === "string" &&
+        client.threads.get(params.threadId)?.generation === this.#generation &&
+        snapshotStartOrdinal !== undefined &&
+        Array.isArray(response.result.data)
+      ) {
+        this.#reconcileThreadSnapshot(
+          client,
+          method,
+          params.threadId,
+          { status: { type: "active" }, turns: response.result.data },
           snapshotStartOrdinal,
         );
       }
