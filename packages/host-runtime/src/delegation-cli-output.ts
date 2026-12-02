@@ -17,8 +17,8 @@ import { isSyntheticOrigin } from "./external-client-origin.js";
 import { remoteThreadLink } from "./remote-peer-delegation.js";
 
 /** A Thread as a link; a synthetic origin (external client or remote peer) is shown as is. */
-function targetLink(identifier: string): string {
-  return isSyntheticOrigin(identifier) ? identifier : threadLink(identifier);
+function targetLink(identifier: string, hostId?: string): string {
+  return isSyntheticOrigin(identifier) ? identifier : threadLink(identifier, hostId);
 }
 
 export type DelegationCliFormat = "json" | "compact" | "text";
@@ -255,6 +255,7 @@ export function compactDelegationOutput(
       return {
         threads: result.threads.map(
           ({
+            hostId,
             deepLink,
             harnessId,
             status,
@@ -271,7 +272,9 @@ export function compactDelegationOutput(
             status,
             ...(title ? { title } : {}),
             ...(cwd ? { cwd } : {}),
-            ...(parentThreadId ? { parent: targetLink(parentThreadId) } : {}),
+            ...(parentThreadId
+              ? { parent: targetLink(parentThreadId, hostId ?? result.hostId) }
+              : {}),
             ...(model ? { model } : {}),
             ...(thinking ? { thinking } : {}),
             ...(turnCount !== undefined ? { turnCount } : {}),
