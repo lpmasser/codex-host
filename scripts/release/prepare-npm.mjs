@@ -303,6 +303,7 @@ export function expectedNpmPackagePaths(target) {
     "app/console-server.mjs",
     "app/console-web.js",
     "app/desktop-controller.mjs",
+    "app/desktop-mcp-client.mjs",
     "app/host-runtime.mjs",
     "app/renderer-extension.js",
     ...preinstalledHarnessPluginPaths(),
@@ -1115,6 +1116,7 @@ export async function validateNpmPackage({ packageRoot, target, root }) {
         "app/console-server.mjs",
         "app/console-web.js",
         "app/desktop-controller.mjs",
+        "app/desktop-mcp-client.mjs",
         "app/renderer-extension.js",
       ].includes(file.relative)
     ) {
