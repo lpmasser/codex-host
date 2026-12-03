@@ -11,6 +11,8 @@ import {
   type ThreadCancelResult,
   type ThreadSendMailboxResult,
   type ThreadSendResult,
+  type ThreadUnwatchInput,
+  type ThreadUnwatchResult,
   type ThreadWatchInput,
   type ThreadWatchListResult,
   type ThreadWatchOutcome,
@@ -439,6 +441,59 @@ export class DelegationWatchService {
     };
   }
 
+  /**
+   * Stop notifying a Thread, so one whose work was handed over is not woken by it. Mailbox
+   * messages to it were sent by others and stay; a message it sent with a watch is still
+   * delivered and loses only the watch that would notify it afterwards. A notification already
+   * being sent cannot be withdrawn and is reported instead.
+   */
+  async unwatch(input: ThreadUnwatchInput): Promise<ThreadUnwatchResult> {
+    await this.#ready;
+    const { notifyThreadId, threadId } = input;
+    if (typeof notifyThreadId !== "string" || !notifyThreadId.trim())
+      throw new DelegationControlError("INVALID_ARGUMENT", "Notified Thread is required");
+    const removed: ThreadUnwatchResult["removed"] = [];
+    const inFlight: ThreadUnwatchResult["inFlight"] = [];
+    for (const watch of [...this.#watches]) {
+      if (!this.#watches.includes(watch)) continue;
+      if (threadId !== undefined && watch.threadId !== threadId) continue;
+      const mail = watch.message !== undefined;
+      const notifies = mail
+        ? watch.watchAfterDelivery?.notifyThreadId === notifyThreadId
+        : watch.notifyThreadId === notifyThreadId;
+      if (!notifies) continue;
+      if (watch.delivering) {
+        inFlight.push({ threadId: watch.threadId });
+      } else if (mail) {
+        const updated = persisted(watch);
+        delete updated.watchAfterDelivery;
+        try {
+          await this.#write((store) => store.save(updated), true);
+        } catch (error) {
+          throw new DelegationControlError(
+            "INTERNAL_ERROR",
+            `Could not update mailbox watch: ${errorMessage(error)}`,
+          );
+        }
+        delete watch.watchAfterDelivery;
+        removed.push({ threadId: watch.threadId, state: "afterDelivery" });
+      } else {
+        try {
+          await this.#write((store) => store.remove(watch.id), true);
+        } catch (error) {
+          throw new DelegationControlError(
+            "INTERNAL_ERROR",
+            `Could not remove Thread watch: ${errorMessage(error)}`,
+          );
+        }
+        const index = this.#watches.indexOf(watch);
+        if (index >= 0) this.#watches.splice(index, 1);
+        removed.push({ threadId: watch.threadId, state: watch.state });
+      }
+    }
+    return { notifyThreadId, ...(threadId !== undefined ? { threadId } : {}), removed, inFlight };
+  }
+
   /** Hold notifications until cancellation is decided; only an accepted cancel drops watches. */
   async cancel(
     threadId: string,
@@ -708,7 +763,10 @@ export class DelegationWatchService {
    * lands or fails locally, so a failure is retried within the delivery window.
    */
   async #deliverToClient(client: string, pending: readonly Watch[]): Promise<void> {
-    for (const watch of pending) delete watch.deliverGraceUntil;
+    for (const watch of pending) {
+      delete watch.deliverGraceUntil;
+      watch.delivering = true;
+    }
     try {
       if (!this.#clientEvents) throw new Error("This Runtime keeps no client events");
       await this.#clientEvents.append(
@@ -731,6 +789,7 @@ export class DelegationWatchService {
     } catch (error) {
       this.#diagnose(error);
       for (const watch of pending) {
+        delete watch.delivering;
         if (Date.now() < (watch.deliveryDeadline ?? 0)) continue;
         watch.state = "undeliverable";
         watch.reason = error instanceof Error ? error.message : String(error);
