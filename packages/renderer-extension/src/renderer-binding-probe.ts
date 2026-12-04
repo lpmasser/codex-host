@@ -157,6 +157,7 @@ import { openCodexSchedules, openCodexThread } from "./codex-schedule-navigation
 import { createDesktopTreeRelay, openLocalExtensionThread } from "./desktop-extension-api.js";
 import { installDesktopExtensionHost } from "./desktop-extension-host.js";
 import { createDesktopExtensionWidgetHost } from "./desktop-extension-widget-host.js";
+import { installRendererJotaiFlushGuard } from "./renderer-jotai-flush-guard.js";
 import { openRendererThread } from "./renderer-fork-control.js";
 import type {
   RendererConnectionDiagnostics,
@@ -908,6 +909,7 @@ export function installRendererBindingProbe(
   const pendingReplacements = new Map<Element, PendingComposerReplacement>();
   let disposed = false;
   const disposeReasoningSoftWrap = installReasoningTranscriptSoftWrap(document);
+  const disposeJotaiFlushGuard = installRendererJotaiFlushGuard(window);
   let scanScheduled = false;
   let refreshTargetsOnNextScan = false;
   let adapterDispose: (() => void) | null = null;
@@ -4446,6 +4448,7 @@ export function installRendererBindingProbe(
       modelControl = null;
       mutationObserver.disconnect();
       disposeReasoningSoftWrap();
+      disposeJotaiFlushGuard();
       delegationMention?.dispose();
       skillLibrary.dispose();
       disposeSkillReferences();
