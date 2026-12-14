@@ -6,7 +6,7 @@
  */
 import * as c from "@codexhost/shared-contracts";
 import {
-  CODEXHOST_LATEST_RELEASE_URL,
+  OFFICIAL_GITHUB_REPO,
   compareSemanticVersions,
   fetchLatestCnbRelease,
   raceReleaseDiscovery,
@@ -236,11 +236,14 @@ export class PeerLatestReleaseCache {
     if (this.lastEtag && this.lastGitHubVersion) {
       headers["if-none-match"] = this.lastEtag;
     }
-    const response = await fetchImpl(CODEXHOST_LATEST_RELEASE_URL, {
-      headers,
-      redirect: "error",
-      signal,
-    });
+    const response = await fetchImpl(
+      `https://api.github.com/repos/${OFFICIAL_GITHUB_REPO}/releases/latest`,
+      {
+        headers,
+        redirect: "error",
+        signal,
+      },
+    );
     if (response.status === 304 && this.lastGitHubVersion) {
       const nextEtag = response.headers.get("etag");
       if (nextEtag) this.lastEtag = nextEtag;

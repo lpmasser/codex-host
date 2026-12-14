@@ -1,5 +1,6 @@
 import {
   CODEXHOST_CNB_LATEST_MANIFEST_URL,
+  DEFAULT_GITHUB_REPO,
   OFFICIAL_CNB_REPO,
   OFFICIAL_GITHUB_REPO,
   cnbAssetDownloadUrl,
@@ -495,7 +496,7 @@ export async function fetchLatestRelease(
   options: LatestReleaseFetchOptions = {},
 ): Promise<CodexhostLatestRelease> {
   const githubRepo = validateRepoSlug(
-    options.githubRepo ?? OFFICIAL_GITHUB_REPO,
+    options.githubRepo ?? DEFAULT_GITHUB_REPO,
     "GitHub repository",
   );
   const cnbEnabled =

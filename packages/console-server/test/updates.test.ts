@@ -65,7 +65,7 @@ afterEach(async () => {
 const release = {
   version: "1.1.0",
   releaseNotes: "Fixes",
-  releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.1.0",
+  releaseNotesUrl: "https://github.com/lpmasser/codex-host/releases/tag/v1.1.0",
   assets: [],
 };
 
@@ -216,16 +216,14 @@ describe("console updates", () => {
     });
   });
 
-  it("discovers updates via CNB mirror when GitHub is unreachable", async () => {
+  it("uses the fork release via the GitHub CLI without querying upstream CNB", async () => {
     const { target, environment } = await npmLayout();
-    discovery.cli.mockResolvedValueOnce(null);
-    discovery.http.mockRejectedValueOnce(new Error("ECONNREFUSED api.github.com"));
-    discovery.cnb.mockResolvedValueOnce({
+    discovery.cli.mockResolvedValueOnce({
       version: "1.1.0",
       tagName: "v1.1.0",
       publishedAt: "2026-12-13T00:00:00.000Z",
-      releaseNotes: "CNB Fixes",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.1.0",
+      releaseNotes: "Fork fixes",
+      releaseNotesUrl: "https://github.com/lpmasser/codex-host/releases/tag/v1.1.0",
       assets: [],
     });
     const updates = createConsoleUpdates({
@@ -240,12 +238,13 @@ describe("console updates", () => {
       latestVersion: "1.1.0",
       updateAvailable: true,
       installationAvailable: true,
-      releaseNotes: "CNB Fixes",
+      releaseNotes: "Fork fixes",
       error: null,
     });
+    expect(discovery.cnb).not.toHaveBeenCalled();
   });
 
-  it("uses candidate.version as freshness baseline in start() so lagging CNB does not mark candidate stale", async () => {
+  it("uses the fork candidate for check and start when CNB is behind", async () => {
     const { target, environment } = await npmLayout();
     const stateDirectory = path.join(root, "state");
     const baseManager = createBackgroundUpdateManager({
@@ -265,7 +264,7 @@ describe("console updates", () => {
     discovery.http.mockResolvedValueOnce({
       version: "1.2.0",
       releaseNotes: "Release 1.2.0",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.0",
+      releaseNotesUrl: "https://github.com/lpmasser/codex-host/releases/tag/v1.2.0",
       assets: [],
     });
     discovery.cnb.mockRejectedValueOnce(new Error("CNB temporarily unavailable"));
@@ -295,7 +294,7 @@ describe("console updates", () => {
       return {
         version: "1.2.0",
         releaseNotes: "Release 1.2.0",
-        releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.2.0",
+        releaseNotesUrl: "https://github.com/lpmasser/codex-host/releases/tag/v1.2.0",
         assets: [],
       };
     });
@@ -304,19 +303,16 @@ describe("console updates", () => {
     expect(started.status).toMatchObject({ version: "1.2.0", installation: "npm" });
   });
 
-  it("does not fall back to npm dist-tags.latest when CNB returns a formal release equal to the installed version", async () => {
+  it("does not fall back to npm dist-tags.latest when the fork release equals the installed version", async () => {
     const { target, environment } = await npmLayout();
     npmRegistry.latest.mockClear();
     discovery.cli.mockResolvedValue(null);
-    discovery.http.mockRejectedValueOnce(
-      new Error("GitHub latest Release request failed with HTTP 403"),
-    );
-    discovery.cnb.mockResolvedValueOnce({
+    discovery.http.mockResolvedValueOnce({
       version: "1.0.0",
       tagName: "v1.0.0",
       publishedAt: "2026-12-13T00:00:00.000Z",
-      releaseNotes: "Formal CNB 1.0.0",
-      releaseNotesUrl: "https://github.com/BytePioneer-AI/codex-host/releases/tag/v1.0.0",
+      releaseNotes: "Fork 1.0.0",
+      releaseNotesUrl: "https://github.com/lpmasser/codex-host/releases/tag/v1.0.0",
       assets: [],
     });
     npmRegistry.latest.mockImplementationOnce((nodePath, npmCliPath) =>
@@ -342,11 +338,10 @@ describe("console updates", () => {
     });
     expect(npmRegistry.latest).not.toHaveBeenCalled();
 
-    // When BOTH GitHub and CNB fail, npm fallback still resolves the release.
+    // When GitHub fails, npm fallback still resolves the release.
     discovery.http.mockRejectedValueOnce(
       new Error("GitHub latest Release request failed with HTTP 403"),
     );
-    discovery.cnb.mockRejectedValueOnce(new Error("CNB unavailable"));
     const fallbackResult = await updates.check(target);
     expect(updateCheckResultSchema.parse(fallbackResult)).toMatchObject({
       currentVersion: "1.0.0",
