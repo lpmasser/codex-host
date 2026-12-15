@@ -6,6 +6,7 @@
  */
 import * as c from "@codexhost/shared-contracts";
 import {
+  OFFICIAL_GITHUB_REPO,
   compareSemanticVersions,
   fetchLatestCnbRelease,
   fetchLatestGitHubManifestRelease,
@@ -202,7 +203,11 @@ export class PeerLatestReleaseCache {
         freshnessWaitMs: this.options.freshnessWaitMs ?? DEFAULT_CNB_FRESHNESS_WAIT_MS,
         getVersion: (version) => version,
         fetchGitHub: async (signal) => {
-          const release = await fetchLatestGitHubManifestRelease({ fetch: fetchImpl, signal });
+          const release = await fetchLatestGitHubManifestRelease({
+            fetch: fetchImpl,
+            signal,
+            githubRepo: OFFICIAL_GITHUB_REPO,
+          });
           const version = normalizeStableVersion(release.version);
           if (version === null) {
             throw new Error("GitHub latest release returned no usable stable version");
